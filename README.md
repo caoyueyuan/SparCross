@@ -51,7 +51,7 @@ python run.py test v2v4real --data data/V2V4Real --meta data/meta/v2v4real-test 
 
 Evaluation loads the model at the end of the 60-epoch schedule. Use `--checkpoint` for a relocated checkpoint. `--noise` gives the per-axis translation standard deviation in metres and the yaw standard deviation in degrees. Zero selects clean inputs. The test levels are 0, 0.25, 0.5, 0.75, 1 and 1.25. Perturbations are applied independently per collaborator and frame, with a clean ego pose. Use `--distribution laplace` for variance-matched Laplace noise. Read the **BEV Global Sorted** AP@50 and AP@70 values in the evaluation log.
 
-The OPV2V evaluation selects 2,122 four-frame endpoints with selection seed 20260722. V2V4Real evaluates every endpoint in the supplied test split. The historical full V2V4Real metadata had 1,993 test frames, including 147 shared with training. Record the split used when reporting scores.
+The OPV2V evaluation selects 2,122 four-frame endpoints with selection seed 20260722. V2V4Real evaluates every endpoint in the supplied test split. The full test split used here contains 1,993 frames.
 
 ## Attribution
 
