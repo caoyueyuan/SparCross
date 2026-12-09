@@ -1,8 +1,11 @@
-# SparCross
+# SparCross: Adaptive Relative Pose Correction for Sparse Cooperative 3D Detection
 
-SparCross is a LiDAR-based cooperative 3D object detector for OPV2V and V2V4Real. Motion-compensated temporal query attention (MCTQA) integrates query history, and STAMP corrects the reported relative pose before cross-vehicle fusion.
+SparCross detects vehicles in 3D by sharing sparse LiDAR queries across vehicles. Moving objects can shift between frames, so motion-compensated temporal query attention (MCTQA) uses predicted velocities to account for that displacement when weighting historical queries. Before cross-vehicle fusion, sparse target association and modulation for pose calibration (STAMP) matches detections across vehicles and uses the geometry of those matches to scale translation and yaw corrections separately.
 
 ![SparCross framework showing how each vehicle encodes LiDAR point clouds into sparse queries, MCTQA incorporates query history, and STAMP aligns the cooperating vehicle’s queries for fusion and 3D detection.](assets/framework.png)
+
+- **MCTQA** — [Temporal query attention and motion compensation](sparcross/modules/fusion/temporal_fusion_v2.py)
+- **STAMP** — [Cross-vehicle matching](sparcross/modules/fusion/stamp_v2/matching.py) and [pose correction modulation](sparcross/modules/fusion/stamp_v2/evidence_gate.py)
 
 ## Environment
 
@@ -35,7 +38,7 @@ python prepare_data.py v2v4real test --data data/V2V4Real --meta data/meta/v2v4r
 
 ## Train
 
-Train SparCross from random initialization for **60 epochs** on either dataset. A single command runs the full schedule, including STAMP and motion-conditioned attention. The training log records the cumulative epoch from 1 to 60.
+Train SparCross from random initialization for **60 epochs** on either dataset. Each command runs the full training schedule with MCTQA and STAMP.
 
 ```bash
 python run.py train opv2v --data data/OPV2V --meta data/meta/opv2v-train
@@ -47,10 +50,17 @@ Checkpoints are saved under `runs/<dataset>/`. Use `--output <directory>` to cho
 ## Evaluate
 
 ```bash
-python run.py test opv2v --data data/OPV2V --meta data/meta/opv2v-test --noise 0.5
-python run.py test v2v4real --data data/V2V4Real --meta data/meta/v2v4real-test --noise 0.5
+python run.py test opv2v --data data/OPV2V --meta data/meta/opv2v-test --noise 1.25
+python run.py test v2v4real --data data/V2V4Real --meta data/meta/v2v4real-test --noise 1.25
 ```
 
 Evaluation loads the model at the end of the 60-epoch schedule. Use `--checkpoint` for a relocated checkpoint. `--noise` gives the per-axis translation standard deviation in metres and the yaw standard deviation in degrees. Zero selects clean inputs. The test levels are 0, 0.25, 0.5, 0.75, 1 and 1.25. Perturbations are applied independently per collaborator and frame, with a clean ego pose. Use `--distribution laplace` for variance-matched Laplace noise. Read the **BEV Global Sorted** AP@50 and AP@70 values in the evaluation log.
 
 The OPV2V evaluation selects 2,122 four-frame endpoints with selection seed 20260722. V2V4Real evaluates every endpoint in the supplied test split. The full test split used here contains 1,993 frames.
+
+The paper reports the following **BEV AP@0.7** values (`AP@70` in the evaluation log). The commands above use Gaussian noise with standard deviations of 1.25 m per translation axis and 1.25° in yaw. Use `--noise 0` for the clean column.
+
+| Dataset | Clean (`--noise 0`) | Gaussian (`--noise 1.25`) |
+| --- | ---: | ---: |
+| OPV2V | 0.910 | 0.755 |
+| V2V4Real | 0.446 | 0.411 |
