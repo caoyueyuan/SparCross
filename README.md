@@ -52,7 +52,3 @@ python run.py test v2v4real --data data/V2V4Real --meta data/meta/v2v4real-test 
 Evaluation loads the model at the end of the 60-epoch schedule. Use `--checkpoint` for a relocated checkpoint. `--noise` gives the per-axis translation standard deviation in metres and the yaw standard deviation in degrees. Zero selects clean inputs. The test levels are 0, 0.25, 0.5, 0.75, 1 and 1.25. Perturbations are applied independently per collaborator and frame, with a clean ego pose. Use `--distribution laplace` for variance-matched Laplace noise. Read the **BEV Global Sorted** AP@50 and AP@70 values in the evaluation log.
 
 The OPV2V evaluation selects 2,122 four-frame endpoints with selection seed 20260722. V2V4Real evaluates every endpoint in the supplied test split. The full test split used here contains 1,993 frames.
-
-## Attribution
-
-The detector, agent framework and CUDA operators build on work by Yunshuang Yuan and collaborators. The upstream MIT license and copyright notice are included in `LICENSE`. [CoSense3D](https://github.com/YuanYunshuang/CoSense3D) · [Upstream detector paper](https://arxiv.org/abs/2503.12982)
