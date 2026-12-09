@@ -5,9 +5,9 @@ from pathlib import Path
 
 import numpy as np
 import yaml
-from sparsecross.dataset.box_conversion import opv2v_pose_to_cosense, project_world_objects, x1_to_x2
-from sparsecross.ops.utils import points_in_boxes_cpu
-from sparsecross.utils.pclib import load_pcd
+from sparcross.dataset.box_conversion import opv2v_pose_to_cosense, project_world_objects, x1_to_x2
+from sparcross.ops.utils import points_in_boxes_cpu
+from sparcross.utils.pclib import load_pcd
 
 
 class AnnotationLoader(yaml.SafeLoader):

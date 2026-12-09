@@ -54,7 +54,7 @@ CONTROLLER:
     memory_len: 4
     memory_num_propagated: 256
     num_grad_cav: 1
-    prototype: sparsecross_collection.slcOPV2V
+    prototype: sparcross_collection.slcOPV2V
     ref_pts_dim: 3
     seq_len: 4
     share_score_thr: 0.0

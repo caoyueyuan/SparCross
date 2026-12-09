@@ -1,4 +1,4 @@
-"""Train and evaluate SparseCross from the release root."""
+"""Train and evaluate SparCross from the release root."""
 import argparse
 from contextlib import nullcontext
 import math
@@ -7,9 +7,10 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parent
+TRAINING_STAGES = ('detector', 'b1', 'b2', 'b3', 'motion')
 STAGES = {
-    'opv2v': ('detector', 'b1', 'b2', 'b3', 'motion', 'evidence'),
-    'v2v4real': ('detector', 'b1', 'b2', 'b3'),
+    'opv2v': TRAINING_STAGES + ('evidence',),
+    'v2v4real': TRAINING_STAGES,
 }
 ALIGNMENT = 'shared_modules.spatial_alignment.'
 MOTION = 'shared_modules.temporal_fusion.temporal_reliability.'
@@ -18,6 +19,12 @@ MOTION = 'shared_modules.temporal_fusion.temporal_reliability.'
 def read_config(dataset, stage):
     path = ROOT / 'configs' / dataset / (stage + '.yaml')
     return yaml.safe_load(path.read_text())
+
+
+def epoch_offset(dataset, stage):
+    stages = STAGES[dataset]
+    return sum(read_config(dataset, name)['TRAIN']['max_epoch']
+               for name in stages[:stages.index(stage)])
 
 
 def transfer(model, weights, stage):
@@ -40,12 +47,12 @@ def check_source(path, dataset, stage, epochs):
 
 def run_stage(args, stage, parent, folder):
     import torch
-    from sparsecross.agents.center_controller import CenterController
-    from sparsecross.agents.core.train_runner import TrainRunner
-    from sparsecross.agents.core.hooks import BaseHook
-    from sparsecross.dataset import get_dataloader
-    from sparsecross.noise import FramewiseRelativeNoise, learning_rate
-    from sparsecross.utils.train_utils import seed_everything
+    from sparcross.agents.center_controller import CenterController
+    from sparcross.agents.core.train_runner import TrainRunner
+    from sparcross.agents.core.hooks import BaseHook
+    from sparcross.dataset import get_dataloader
+    from sparcross.noise import FramewiseRelativeNoise, learning_rate
+    from sparcross.utils.train_utils import seed_everything
 
     cfg = read_config(args.dataset, stage)
     ds, train = cfg['DATASET'], cfg['TRAIN']
@@ -64,7 +71,7 @@ def run_stage(args, stage, parent, folder):
             epochs = read_config(args.dataset, name)['TRAIN']['max_epoch']
             if stage == 'evidence':
                 # Initialize the replacement gate with the preparation experiment's seed.
-                from sparsecross.modules import build_module
+                from sparcross.modules import build_module
                 with torch.random.fork_rng(devices=[]):
                     torch.manual_seed(20261027)
                     model.shared_modules['spatial_alignment'] = build_module(
@@ -74,6 +81,7 @@ def run_stage(args, stage, parent, folder):
         runner = TrainRunner(dataloader=loader, controller=controller, run_name=stage,
                              log_dir=str(folder), **train)
         runner.dataset_name, runner.stage_name = args.dataset, stage
+        runner.epoch_offset = epoch_offset(args.dataset, stage)
         try:
             # TrainRunner iterates the loader afresh for each epoch.
             del runner.data_iter
@@ -100,11 +108,11 @@ def run_stage(args, stage, parent, folder):
 
 def evaluate(args, stage, folder):
     import torch
-    from sparsecross.agents.center_controller import CenterController
-    from sparsecross.agents.core.test_runner import TestRunner
-    from sparsecross.dataset import get_dataloader
-    from sparsecross.spatial_gate import apply_g033
-    from sparsecross.utils.train_utils import seed_everything
+    from sparcross.agents.center_controller import CenterController
+    from sparcross.agents.core.test_runner import TestRunner
+    from sparcross.dataset import get_dataloader
+    from sparcross.spatial_gate import apply_g033
+    from sparcross.utils.train_utils import seed_everything
 
     cfg = read_config(args.dataset, stage)
     ds = cfg['DATASET']
@@ -153,7 +161,7 @@ def main():
     parser.add_argument('--distribution', choices=['gaussian', 'laplace'], default='gaussian')
     args = parser.parse_args()
     stages = STAGES[args.dataset]
-    stage = args.stage or stages[-1]
+    stage = args.stage or ('evidence' if args.start_at == 'evidence' else TRAINING_STAGES[-1])
     start = args.start_at or stages[0]
     if stage not in stages or start not in stages or stages.index(start) > stages.index(stage):
         parser.error('valid stages in order: ' + ', '.join(stages))
@@ -161,9 +169,9 @@ def main():
         parser.error('--workers must be nonnegative')
     if not math.isfinite(args.noise) or args.noise < 0:
         parser.error('--noise must be finite and nonnegative')
+    last_epoch = epoch_offset(args.dataset, stage) + read_config(args.dataset, stage)['TRAIN']['max_epoch']
     if args.mode == 'plan':
-        for name in stages[:stages.index(stage) + 1]:
-            print(f"{name:10s} {read_config(args.dataset, name)['TRAIN']['max_epoch']:2d} epochs")
+        print(f'SparCross ({args.dataset}): epochs {epoch_offset(args.dataset, start) + 1}–{last_epoch}')
         return
     if (args.data is None or not (args.data / args.mode).is_dir() or args.meta is None
             or not (args.meta / (args.mode + '.txt')).is_file()):
@@ -186,7 +194,8 @@ def main():
         previous = stages[index-1] if index else None
         parent = (previous, folder / (previous + '.pth')) if previous else None
         run_stage(args, name, parent, folder)
-        print(f'Completed {name}: {target}', flush=True)
+        current_epoch = epoch_offset(args.dataset, name) + read_config(args.dataset, name)['TRAIN']['max_epoch']
+        print(f'SparCross ({args.dataset}): epoch {current_epoch}/{last_epoch} complete', flush=True)
 
 
 if __name__ == '__main__':

@@ -1,35 +1,20 @@
-# SparseCross
+# SparCross
 
-SparseCross is a LiDAR-based cooperative 3D object detector for OPV2V and V2V4Real. It shares sparse object queries between vehicles. The OPV2V model uses motion-conditioned temporal query attention (MCTQA) and STAMP to correct the relative pose before cross-vehicle fusion. This repository contains training, inference and data preparation code. All model weights are generated locally.
-
-## Training schedule
-
-Each dataset starts with **50 epochs of clean detector training from random initialization**. Each subsequent stage loads its predecessor's model parameters, initializes any new branch and starts a fresh optimizer. Stage lengths and frozen modules are defined in the dataset-specific YAML files under `configs/`.
-
-| Stage | OPV2V | V2V4Real | Training objective |
-| --- | ---: | ---: | --- |
-| `detector` | 50 | 50 | Train the sparse detector using reported poses. |
-| `b1` | 5 | 5 | Train the STAMP pose selection and reliability module on mixed clean/noisy inputs. |
-| `b2` | 3 | 3 | Continue training with the cooperative fusion and detection head unfrozen. |
-| `b3` | 1 | 1 | Fine-tune the same branches with the final-stage optimizer configuration. |
-| `motion` | 1 | — | Train the temporal attention bias, with the other parameters frozen. |
-| `evidence` | 9 | — | Replace the spatial gate and train its translation and yaw coefficients from matching evidence. |
-
-OPV2V reaches the motion checkpoint after 60 epochs. The separate evidence-gate experiment takes the total to 69. The recorded V2V4Real experiment initialized B1 from detector epoch 55 and evaluated the B1 checkpoint with a single-coefficient spatial gate. The public schedule moves that handoff to epoch 50 and retains the B2 and B3 continuation, for 59 epochs in total. Scores from that historical checkpoint have not been re-established for the public initialization. The two-coefficient evidence gate has a recorded training recipe on OPV2V only.
+SparCross is a LiDAR-based cooperative 3D object detector for OPV2V and V2V4Real. Motion-conditioned temporal query attention (MCTQA) integrates query history, and STAMP corrects the reported relative pose before cross-vehicle fusion.
 
 ## Environment
 
 Use Linux, an NVIDIA GPU, CUDA Toolkit 11.8 with `nvcc`, a compatible C++ compiler and OpenBLAS development headers. The release smoke tests used Python 3.9, PyTorch 2.1.0+cu118 and MinkowskiEngine 0.5.4. Run these commands from the repository root in a fresh environment.
 
 ```bash
-conda create -n sparsecross python=3.9 -y
-conda activate sparsecross
+conda create -n sparcross python=3.9 -y
+conda activate sparcross
 python -m pip install torch==2.1.0 torchvision==0.16.0 --index-url https://download.pytorch.org/whl/cu118
 python -m pip install -r requirements.txt
 python -m pip install torch-scatter==2.1.2+pt21cu118 -f https://data.pyg.org/whl/torch-2.1.0+cu118.html
-git clone https://github.com/CiSong10/MinkowskiEngine.git /tmp/sparsecross-minkowski
-(cd /tmp/sparsecross-minkowski && git checkout 829bf19859c650776f9466dd2b14b44a91eb1fa9 && python setup.py install --blas=openblas --force_cuda)
-python -m pip install --no-build-isolation ./sparsecross/ops
+git clone https://github.com/CiSong10/MinkowskiEngine.git /tmp/sparcross-minkowski
+(cd /tmp/sparcross-minkowski && git checkout 829bf19859c650776f9466dd2b14b44a91eb1fa9 && python setup.py install --blas=openblas --force_cuda)
+python -m pip install --no-build-isolation ./sparcross/ops
 python -c 'import torch, cuda_ops, MinkowskiEngine; print(torch.cuda.is_available())'
 ```
 
@@ -48,23 +33,23 @@ python prepare_data.py v2v4real test --data data/V2V4Real --meta data/meta/v2v4r
 
 ## Train
 
+Train SparCross from random initialization for **60 epochs** on either dataset. A single command runs the full schedule, including STAMP and motion-conditioned attention. The training log records the cumulative epoch from 1 to 60.
+
 ```bash
-python run.py plan opv2v
 python run.py train opv2v --data data/OPV2V --meta data/meta/opv2v-train
 python run.py train v2v4real --data data/V2V4Real --meta data/meta/v2v4real-train
 ```
 
-Each command runs the stages in order and writes the resulting checkpoint links under `runs/<dataset>/`. Use `--stage motion` on OPV2V to stop after epoch 60. To run the nine-epoch gate experiment later, use the same output directory and pass `--start-at evidence`. An interrupted stage can be retrained from its completed predecessor using `--start-at <stage>`. Use `--output <directory>` for an independent run.
+Checkpoints are saved under `runs/<dataset>/`. Use `--output <directory>` to choose a different run directory. The per-dataset optimizer and module settings are in `configs/`.
 
 ## Evaluate
 
 ```bash
-python run.py test opv2v --stage motion --data data/OPV2V --meta data/meta/opv2v-test --noise 0.5
-python run.py test opv2v --stage evidence --data data/OPV2V --meta data/meta/opv2v-test --noise 0.5
-python run.py test v2v4real --stage b1 --data data/V2V4Real --meta data/meta/v2v4real-test --noise 0.5
+python run.py test opv2v --data data/OPV2V --meta data/meta/opv2v-test --noise 0.5
+python run.py test v2v4real --data data/V2V4Real --meta data/meta/v2v4real-test --noise 0.5
 ```
 
-The examples use the corresponding training output. Use `--checkpoint` for a relocated checkpoint. `--noise` gives the per-axis translation standard deviation in metres and the yaw standard deviation in degrees. Zero selects clean inputs. The test levels are 0, 0.25, 0.5, 0.75, 1 and 1.25. Perturbations are applied independently per collaborator and frame, with a clean ego pose. Use `--distribution laplace` for variance-matched Laplace noise. Read the **BEV Global Sorted** AP@50 and AP@70 values in the evaluation log.
+Evaluation loads the model at the end of the 60-epoch schedule. Use `--checkpoint` for a relocated checkpoint. `--noise` gives the per-axis translation standard deviation in metres and the yaw standard deviation in degrees. Zero selects clean inputs. The test levels are 0, 0.25, 0.5, 0.75, 1 and 1.25. Perturbations are applied independently per collaborator and frame, with a clean ego pose. Use `--distribution laplace` for variance-matched Laplace noise. Read the **BEV Global Sorted** AP@50 and AP@70 values in the evaluation log.
 
 The OPV2V evaluation selects 2,122 four-frame endpoints with selection seed 20260722. V2V4Real evaluates every endpoint in the supplied test split. The historical full V2V4Real metadata had 1,993 test frames, including 147 shared with training. Record the split used when reporting scores.
 

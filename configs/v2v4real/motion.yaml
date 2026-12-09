@@ -1,0 +1,435 @@
+DATASET:
+  DetectionBenchmark: Car
+  batch_size_test: 1
+  batch_size_train: 1
+  com_range: 200
+  data_info:
+    lidar_range: &id001
+    - -106
+    - -40
+    - -5.0
+    - 106
+    - 40
+    - 3.0
+    voxel_size: &id003
+    - 0.4
+    - 0.4
+    - 0.4
+  dataset: temporal_cosense
+  enable_split_sub_folder: true
+  lidar_range: *id001
+  loc_err:
+  - 0.5
+  - 0.5
+  - 0.008726646259971648
+  loc_err_mix_ratio: 0.5
+  max_num_cavs: 2
+  n_loss_frame: 1
+  n_workers: 4
+  name: v2vreal
+  seq_len: 4
+  test_pipeline:
+  - LoadLidarPoints:
+      load_attributes: &id002
+      - xyz
+      - intensity
+  - LoadAnnotations:
+      load3d_global: true
+      load3d_local: true
+      min_num_pts: 3
+  train_pipeline:
+  - LoadLidarPoints:
+      load_attributes: *id002
+  - LoadAnnotations:
+      load3d_global: true
+      load3d_local: true
+      loc_err_mix_ratio: 0.5
+      min_num_pts: 3
+  voxel_size: *id003
+CONTROLLER:
+  cav_manager:
+    all_grad: false
+    anchor_memory_size: 64
+    dataset: v2vreal
+    enable_stamp_loss: false
+    lidar_range: *id001
+    memory_emb_dims: 256
+    memory_len: 4
+    memory_num_propagated: 256
+    num_grad_cav: 1
+    prototype: stamp_v2_collection.stamp2OPV2V
+    ref_pts_dim: 3
+    seq_len: 4
+    share_query_budget: null
+    share_score_thr: 0.0
+    voxel_size: *id003
+  data_manager:
+    test:
+      aug: {}
+    train:
+      aug:
+        flip: xy
+        rot_range:
+        - -1.57
+        - 1.57
+        scale_ratio_range:
+        - 0.95
+        - 1.05
+      lidar_range: *id001
+      pre_process:
+        remove_local_empty_boxes: {}
+        remove_global_empty_boxes: {}
+      voxel_size: *id003
+  num_loss_frame: 1
+  shared_modules:
+    pts_backbone:
+      cache_strides:
+      - 2
+      data_info:
+        lidar_range: &id004
+        - -106
+        - -40
+        - -5.0
+        - 106
+        - 40
+        - 3.0
+        voxel_size: &id005
+        - 0.4
+        - 0.4
+        - 0.4
+      dist: false
+      enc_dim: 64
+      floor_height: -3.0
+      freeze: true
+      gather_keys:
+      - points
+      in_dim: 4
+      scatter_keys:
+      - bev_feat
+      stride: 2
+      type: backbone3d.unet.Unet
+    roi_head:
+      dist: false
+      freeze: true
+      gather_keys: &id006
+      - bev_feat
+      gt_keys: &id007
+      - local_bboxes_3d
+      - local_labels_3d
+      heads:
+      - box_assigner:
+          activation: sigmoid
+          box_coder:
+            type: CenterBoxCoder
+          center_threshold: 0.5
+          class_names_each_head:
+          - - vehicle.car
+          detection_benchmark: Car
+          edl: false
+          lidar_range: *id004
+          stride: 2
+          type: target_assigners.BoxCenterAssigner
+          voxel_size: *id005
+        class_names_each_head:
+        - - vehicle.car
+        cls_assigner:
+          max_mining_ratio: 0
+          n_cls: 1
+          pos_neg_ratio: 0
+          type: target_assigners.BEVBoxAssigner
+        cls_head_cfg:
+          name: UnitedClsHead
+          one_hot_encoding: false
+        data_info:
+          lidar_range: *id004
+          voxel_size: *id005
+        gather_keys: *id006
+        generate_roi_scr: true
+        get_predictions: true
+        gt_keys: *id007
+        input_channels: 256
+        loss_box:
+          loss_weight: 1.0
+          type: SmoothL1Loss
+        loss_cls:
+          alpha: 0.25
+          gamma: 2.0
+          loss_weight: 1.0
+          type: FocalLoss
+          use_sigmoid: true
+        reg_channels:
+        - box:6
+        - dir:8
+        - scr:4
+        reg_head_cfg:
+          combine_channels: true
+          name: UnitedRegHead
+          sigmoid_keys:
+          - scr
+        scatter_keys:
+        - det_local
+        shared_conv_channel: 256
+        stride: 2
+        type: heads.det_center_sparse.DetCenterSparse
+      losses:
+      - true
+      scatter_keys:
+      - det_local
+      strides:
+      - 2
+      type: heads.multitask_head.MultiTaskHead
+    temporal_fusion:
+      dist: false
+      freeze: false
+      gather_keys:
+      - det_local
+      - bev_feat
+      - memory
+      global_ref_time: 0
+      in_channels: 256
+      lidar_range: *id004
+      ref_pts_stride: 2
+      scatter_keys:
+      - temp_fusion_feat
+      transformer:
+        decoder:
+          num_layers: 1
+          return_intermediate: true
+          transformerlayers:
+            attn_cfgs:
+            - dropout: 0.1
+              embed_dims: 256
+              fp16: false
+              num_heads: 8
+              type: MultiheadAttention
+            feedforward_channels: 1024
+            ffn_cfgs:
+              act_cfg:
+                inplace: true
+                type: ReLU
+              dropout: 0.0
+              embed_dims: 256
+              feedforward_channels: 1024
+              num_fcs: 2
+              type: FFN
+            ffn_dropout: 0.1
+            operation_order:
+            - self_attn
+            - norm
+            - ffn
+            - norm
+            type: TransformerDecoderLayer
+            with_cp: false
+          type: TransformerDecoder
+        type: ttformer.TemporalTransformer
+      transformer_itrs: 1
+      type: fusion.temporal_fusion_v2.LocalTemporalFusion
+      train_reliability_only: true
+      temporal_reliability:
+        hidden_dim: 16
+        distance_scale: 10.0
+        time_scale: 0.5
+        velocity_scale: 10.0
+        logit_scale: 0.25
+        query_chunk_size: 128
+    spatial_alignment:
+      disable_align: false
+      dist: false
+      gather_keys:
+      - T_aug2g
+      - received_response
+      - detection_local
+      - memory
+      gt_keys:
+      - T_aug2g_gt
+      - received_response_supervision
+      reliability_gate_hidden_dim: 32
+      reliability_hidden_dim: 64
+      reliability_loss_gate_weight: 0.5
+      reliability_loss_identity_weight: 0.1
+      reliability_loss_kl_weight: 0.5
+      reliability_loss_nll_weight: 0.1
+      reliability_loss_pose_weight: 1.0
+      reliability_temperature: 0.25
+      scatter_keys:
+      - T_c2e
+      - alignment_meta
+      selection_mode: learned
+      type: fusion.stamp_v2.alignment.STAMPSparsePoseAlign
+      freeze: true
+    spatial_fusion:
+      dist: false
+      gather_keys:
+      - T_c2e
+      - temp_fusion_feat
+      - received_response
+      - detection_local
+      - global_bboxes_3d
+      in_channels: 256
+      pc_range: *id004
+      scatter_keys:
+      - spatial_fusion_feat
+      stride: 2
+      type: fusion.spatial_query_fusion.SpatialAlignment
+      voxel_size: *id005
+      freeze: true
+    det1_head:
+      box_assigner:
+        box_coder:
+          type: CenterBoxCoder
+          with_velo: true
+        center_threshold: 0.5
+        class_names_each_head:
+        - - vehicle.car
+        detection_benchmark: Car
+        lidar_range: *id004
+        stride: 2
+        type: target_assigners.BoxCenterAssigner
+        voxel_size: *id005
+      cls_assigner:
+        mining_thr: 0
+        n_cls: 1
+        pos_neg_ratio: 0
+        type: target_assigners.BEVBoxAssigner
+      code_weights:
+      - 1.0
+      - 1.0
+      - 1.0
+      - 1.0
+      - 1.0
+      - 1.0
+      - 1.0
+      - 1.0
+      - 0.2
+      - 0.2
+      dist: false
+      embed_dims: 256
+      freeze: true
+      gather_keys:
+      - temp_fusion_feat
+      gt_keys:
+      - global_bboxes_3d
+      - global_labels_3d
+      loss_box:
+        loss_weight: 1.0
+        type: SmoothL1Loss
+      loss_cls:
+        alpha: 0.25
+        bg_idx: 0
+        gamma: 2.0
+        loss_weight: 2.0
+        type: FocalLoss
+        use_sigmoid: true
+      num_classes: 1
+      num_pred: 1
+      num_reg_fcs: 1
+      pc_range: *id004
+      pred_while_training: false
+      reg_channels:
+      - box:6
+      - dir:8
+      - scr:4
+      - vel:2
+      scatter_keys:
+      - detection_local
+      sparse: true
+      type: heads.query_det_head.QueryDetHead
+    det2_head:
+      box_assigner:
+        box_coder:
+          type: CenterBoxCoder
+          with_velo: true
+        center_threshold: 0.5
+        class_names_each_head:
+        - - vehicle.car
+        detection_benchmark: Car
+        lidar_range: *id004
+        stride: 2
+        type: target_assigners.BoxCenterAssigner
+        voxel_size: *id005
+      cls_assigner:
+        mining_thr: 0
+        n_cls: 1
+        pos_neg_ratio: 0
+        type: target_assigners.BEVBoxAssigner
+      code_weights:
+      - 1.0
+      - 1.0
+      - 1.0
+      - 1.0
+      - 1.0
+      - 1.0
+      - 1.0
+      - 1.0
+      - 0.2
+      - 0.2
+      dist: false
+      embed_dims: 256
+      gather_keys:
+      - spatial_fusion_feat
+      gt_keys:
+      - global_bboxes_3d
+      - global_labels_3d
+      loss_box:
+        loss_weight: 1.0
+        type: SmoothL1Loss
+      loss_cls:
+        alpha: 0.25
+        bg_idx: 0
+        gamma: 2.0
+        loss_weight: 2.0
+        type: FocalLoss
+        use_sigmoid: true
+      num_classes: 1
+      num_pred: 1
+      num_reg_fcs: 1
+      pc_range: *id004
+      pred_while_training: false
+      reg_channels:
+      - box:6
+      - dir:8
+      - scr:4
+      - vel:2
+      scatter_keys:
+      - detection
+      sparse: true
+      type: heads.query_det_head.QueryDetHead
+      freeze: false
+TRAIN:
+  log_every: 10
+  max_epoch: 1
+  hooks:
+  - type: MemoryUsageHook
+  - type: TrainTimerHook
+  - type: CheckPointsHook
+    epoch_every: 10
+  optimizer:
+    lr: 0.0001
+    weight_decay: 0.01
+    betas:
+    - 0.9
+    - 0.98
+    trainable_name_patterns:
+    - '*temporal_fusion.temporal_reliability.*'
+  lr_scheduler:
+    policy: TransformerAdaptiveScheduler
+    dim_embed: 256
+    warmup_steps: 4000
+  gpus: 0
+TEST:
+  hooks:
+  - type: EvalInfoLoggingHook
+  - det_key: detection
+    nms_thr: 0.01
+    pre_max_size: 500
+    type: DetectionNMSHook
+  - global_sort: true
+    pc_range:
+    - -102.4
+    - -38.4
+    - -5.0
+    - 102.4
+    - 38.4
+    - 3.0
+    save_result: false
+    type: EvalDetectionBEVHook
