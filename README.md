@@ -1,6 +1,8 @@
 # SparCross
 
-SparCross is a LiDAR-based cooperative 3D object detector for OPV2V and V2V4Real. Motion-conditioned temporal query attention (MCTQA) integrates query history, and STAMP corrects the reported relative pose before cross-vehicle fusion.
+SparCross is a LiDAR-based cooperative 3D object detector for OPV2V and V2V4Real. Motion-compensated temporal query attention (MCTQA) integrates query history, and STAMP corrects the reported relative pose before cross-vehicle fusion.
+
+![SparCross framework showing how each vehicle encodes LiDAR point clouds into sparse queries, MCTQA incorporates query history, and STAMP aligns the cooperating vehicle’s queries for fusion and 3D detection.](assets/framework.png)
 
 ## Environment
 
